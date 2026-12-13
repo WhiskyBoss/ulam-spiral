@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>質數螺旋 Ulam Spiral — 對角線、質數間隙與哥德巴赫彗星</title>
+<style>
+:root{--bg:#10131c;--card:#1a1f30;--ink:#e9ecf6;--mut:#9aa3bf;--acc:#ffd166;--acc2:#6ee7a0;--line:#2c3350}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Noto Sans TC",sans-serif;line-height:1.6}
+header{padding:20px 16px 4px;max-width:980px;margin:auto}h1{margin:0;font-size:1.5rem}.sub{color:var(--mut)}
+main{max-width:980px;margin:auto;padding:12px 16px 32px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+canvas{width:100%;height:auto;background:#0b0e17;border-radius:10px;display:block}
+label{font-size:.9rem;color:var(--mut)}select,input,button{background:#0b0e17;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:1rem}
+button{background:var(--acc);color:#1a1206;border:0;font-weight:700;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:10px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:#0b0e17;border:1px solid var(--line);border-radius:10px;padding:10px}.stat b{display:block;font-size:1.3rem;color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}.note{color:var(--mut);font-size:.9rem}
+footer{max-width:980px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.88rem}
+</style>
+</head>
+<body>
+<header>
+<h1>質數螺旋（Ulam Spiral）</h1>
+<p class="sub">把整數沿方形螺旋排開、只點亮質數——對角線上的質數密集帶就會浮現。附質數間隙直方圖與哥德巴赫彗星。</p>
+</header>
+<main>
+<section class="card">
+<h2>1. 螺旋圖</h2>
+<p>1963 年 Stanislaw Ulam 在會議中塗鴉時發現：質數在螺旋的對角線上異常密集。
+原因是對角線上的數由二次多項式（如 4n²−2n+41 一類的 Euler 多項式）生成，較常取質數值——但這是啟發式解釋，
+「某條對角線含無限多質數」至今未被證明。</p>
+<div class="row">
+<label>邊長（奇數）<br><select id="side">
+<option value="51">51（至 2,601）</option>
+<option value="101" selected>101（至 10,201）</option>
+<option value="201">201（至 40,401）</option>
+<option value="401">401（至 160,801）</option></select></label>
+<label><input type="checkbox" id="showDiag" checked> 標示最密對角線</label>
+<button id="draw">繪圖</button>
+</div>
+<canvas id="spiral" width="760" height="760"></canvas>
+<div class="stats" id="stats" style="margin-top:12px"></div>
+<p class="note">質數以埃拉托斯特尼篩法精確判定（非機率測試）。1 在中心，2 在其右，逆時針向外。</p>
+</section>
+
+<section class="card">
+<h2>2. 對角線偵測</h2>
+<p>掃描所有 45° 對角線（x−y 為常數的 ↘ 線與 x+y 為常數的 ↙ 線，長度 ≥ 15），
+依質數密度排序。注意：小對角線的密度波動大，排名僅供探索。</p>
+<div class="scroll"><table><thead><tr><th>方向</th><th>常數 c</th><th>長度</th><th>質數個數</th><th>密度</th><th>對角線上前幾個數</th></tr></thead>
+<tbody id="diagTable"></tbody></table></div>
+</section>
+
+<section class="card">
+<h2>3. 質數間隙直方圖</h2>
+<canvas id="gapCanvas" width="920" height="300"></canvas>
+<p class="note" id="gapInfo"></p>
+</section>
+
+<section class="card">
+<h2>4. 哥德巴赫彗星（Goldbach Comet）</h2>
+<p>每個偶數 2n 畫一點：橫軸 2n、縱軸「寫成兩個質數之和的方法數」（p≤q）。
+彗星的條紋來自小質數的整除結構。哥德巴赫猜想（每個 ≥4 的偶數都是兩質數之和）至今未被證明，
+但已由電腦驗證到極大範圍；本頁以篩法精確計數至所選上限。</p>
+<div class="row">
+<label>偶數上限<br><select id="gbMax"><option>200</option><option selected>1000</option><option>4000</option></select></label>
+<button id="drawGb">繪圖</button>
+</div>
+<canvas id="gbCanvas" width="920" height="360"></canvas>
+<p class="note" id="gbInfo"></p>
+</section>
+</main>
+<footer>免責聲明：本網站僅供教育用途；對角線密度與彗星圖形為有限範圍的精確計數與探索性觀察，不構成對未解猜想的證明。</footer>
+<script>
+"use strict";
+function sieve(n){
+  const is=new Uint8Array(n+1).fill(1); if(n>=0)is[0]=0; if(n>=1)is[1]=0;
+  for(let p=2;p*p<=n;p++)if(is[p])for(let m=p*p;m<=n;m+=p)is[m]=0;
+  return is;
+}
+function primesUpTo(n){const is=sieve(n),out=[];for(let i=2;i<=n;i++)if(is[i])out.push(i);return out;}
+/* Spiral coordinates: 1 at (0,0), 2 at (1,0), then up/left/down/right... */
+function spiralCoords(n){
+  const xs=new Int32Array(n+1), ys=new Int32Array(n+1);
+  let x=0,y=0,dx=1,dy=0,step=1,turns=0;
+  xs[1]=0;ys[1]=0;let v=1;
+  while(v<n){
+    for(let i=0;i<step&&v<n;i++){x+=dx;y+=dy;v++;xs[v]=x;ys[v]=y;}
+    const t=dx;dx=-dy;dy=t; /* turn left: right->up->left->down */
+    turns++; if(turns%2===0)step++;
+  }
+  return {xs:xs,ys:ys};
+}
+function buildSpiral(side){
+  const n=side*side, is=sieve(n), c=spiralCoords(n);
+  let pc=0; for(let i=2;i<=n;i++)pc+=is[i];
+  return {side:side,n:n,isPrime:is,xs:c.xs,ys:c.ys,primeCount:pc,density:pc/n};
+}
+/* Diagonal scan: dir 'diff' (x-y=c) or 'sum' (x+y=c). */
+function diagonalStats(sp,minLen){
+  minLen=minLen||15;
+  const groups=new Map();
+  for(let v=1;v<=sp.n;v++){
+    const x=sp.xs[v],y=sp.ys[v];
+    for(const [dir,c] of [["diff",x-y],["sum",x+y]]){
+      const key=dir+":"+c;
+      let g=groups.get(key);
+      if(!g){g={dir:dir,c:c,len:0,primes:0,values:[]};groups.set(key,g);}
+      g.len++; if(sp.isPrime[v])g.primes++; if(g.values.length<6)g.values.push(v);
+    }
+  }
+  return [...groups.values()].filter(g=>g.len>=minLen)
+    .map(g=>({...g,density:g.primes/g.len}))
+    .sort((a,b)=>b.density-a.density||b.primes-a.primes);
+}
+function primeGaps(n){
+  const ps=primesUpTo(n), hist=new Map(); let maxGap=0,maxAt=0;
+  for(let i=1;i<ps.length;i++){
+    const g=ps[i]-ps[i-1];
+    hist.set(g,(hist.get(g)||0)+1);
+    if(g>maxGap){maxGap=g;maxAt=ps[i-1];}
+  }
+  return {primes:ps,hist:hist,maxGap:maxGap,maxAt:maxAt,
+    meanGap:ps.length>1?(ps[ps.length-1]-ps[0])/(ps.length-1):0};
+}
+/* Goldbach partitions g(m) for even m: pairs p<=q, p+q=m. Exact via sieve. */
+function goldbachCounts(maxEven){
+  const is=sieve(maxEven), out=new Map();
+  for(let m=4;m<=maxEven;m+=2){
+    let c=0;
+    for(let p=2;p<=m/2;p++)if(is[p]&&is[m-p])c++;
+    out.set(m,c);
+  }
+  return out;
+}
+function goldbachPairs(m){
+  const is=sieve(m),out=[];
+  for(let p=2;p<=m/2;p++)if(is[p]&&is[m-p])out.push([p,m-p]);
+  return out;
+}
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+let current=null, topDiags=[];
+function drawSpiral(){
+  const side=parseInt($("side").value,10);
+  current=buildSpiral(side);
+  topDiags=diagonalStats(current,15).slice(0,8);
+  const cv=$("spiral"),ctx=cv.getContext&&cv.getContext("2d");
+  if(ctx){
+    const W=cv.width,cell=W/side,half=(side-1)/2;
+    ctx.clearRect(0,0,W,W);
+    const diagSet=new Set();
+    if($("showDiag").checked){
+      const top=topDiags[0];
+      if(top)for(let v=1;v<=current.n;v++){
+        const key=top.dir==="diff"?current.xs[v]-current.ys[v]:current.xs[v]+current.ys[v];
+        if(key===top.c)diagSet.add(v);
+      }
+    }
+    for(let v=1;v<=current.n;v++){
+      const px=(current.xs[v]+half)*cell, py=(half-current.ys[v])*cell;
+      if(current.isPrime[v]){ctx.fillStyle=diagSet.has(v)?"#ff7a93":"#ffd166";
+        ctx.fillRect(px,py,Math.max(1,cell*0.92),Math.max(1,cell*0.92));}
+      else if(diagSet.has(v)){ctx.fillStyle="rgba(255,122,147,.35)";ctx.fillRect(px,py,Math.max(1,cell*0.92),Math.max(1,cell*0.92));}
+    }
+    ctx.fillStyle="#6ee7a0";
+    ctx.fillRect(half*cell,half*cell,Math.max(2,cell),Math.max(2,cell));
+  }
+  const gaps=primeGaps(current.n);
+  $("stats").innerHTML=
+    stat("最大值 N",current.n.toLocaleString())+
+    stat("質數個數 π(N)",current.primeCount.toLocaleString())+
+    stat("質數密度",(current.density*100).toFixed(2)+"%")+
+    stat("最大質數間隙",gaps.maxGap+"（在 "+gaps.maxAt+" 之後）")+
+    stat("平均間隙",gaps.meanGap.toFixed(2));
+  function stat(k,v){return '<div class="stat"><span>'+k+'</span><b>'+v+'</b></div>';}
+  $("diagTable").innerHTML=topDiags.map(g=>"<tr><td>"+(g.dir==="diff"?"↘ x−y":"↙ x+y")+"</td><td>"+g.c+
+    "</td><td>"+g.len+"</td><td>"+g.primes+"</td><td>"+(g.density*100).toFixed(1)+"%</td><td>"+
+    g.values.join(", ")+"…</td></tr>").join("");
+  drawGaps(gaps);
+}
+function drawGaps(gaps){
+  const cv=$("gapCanvas"),ctx=cv.getContext&&cv.getContext("2d");
+  const entries=[...gaps.hist.entries()].sort((a,b)=>a[0]-b[0]);
+  $("gapInfo").textContent="範圍內最大間隙 "+gaps.maxGap+"（質數 "+gaps.maxAt+" 之後），平均間隙 "+
+    gaps.meanGap.toFixed(2)+"（理論上約 ln N）。間隙必為偶數（2→3 的間隙 1 除外）。";
+  if(!ctx)return;
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  const maxC=Math.max(...entries.map(e=>e[1])), bw=(W-70)/entries.length;
+  ctx.font="11px system-ui";
+  entries.forEach((e,i)=>{
+    const h=(H-60)*e[1]/maxC, x=50+i*bw;
+    ctx.fillStyle="#6ee7a0";ctx.fillRect(x,H-30-h,Math.max(1,bw-2),h);
+    ctx.fillStyle="#9aa3bf";ctx.fillText(e[0],x,H-14);
+    if(e[1]===maxC)ctx.fillText(e[1],x,H-36-h);
+  });
+  ctx.fillStyle="#9aa3bf";ctx.fillText("間隙大小 →",50,16);
+}
+function drawGoldbach(){
+  const maxEven=parseInt($("gbMax").value,10);
+  const counts=goldbachCounts(maxEven);
+  let minM=0,minC=Infinity,maxM=0,maxC=0,zeros=0;
+  for(const [m,c] of counts){
+    if(c===0)zeros++;
+    if(m>=100&&c<minC){minC=c;minM=m;}
+    if(c>maxC){maxC=c;maxM=m;}
+  }
+  $("gbInfo").textContent="4…"+maxEven+" 的偶數中，哥德巴赫表示法為 0 的有 "+zeros+
+    " 個；方法數最多的是 "+maxM+"（"+maxC+" 種）；≥100 的偶數中最少的是 "+minM+"（"+minC+" 種）。";
+  const cv=$("gbCanvas"),ctx=cv.getContext&&cv.getContext("2d");
+  if(!ctx)return;
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#2c3350";ctx.beginPath();ctx.moveTo(50,10);ctx.lineTo(50,H-30);ctx.lineTo(W-20,H-30);ctx.stroke();
+  ctx.fillStyle="#ffd166";
+  for(const [m,c] of counts){
+    const x=50+(m/maxEven)*(W-70), y=H-30-(c/(maxC*1.1))*(H-50);
+    ctx.fillRect(x,y,2,2);
+  }
+  ctx.fillStyle="#9aa3bf";ctx.font="12px system-ui";
+  ctx.fillText("偶數 → "+maxEven,W-110,H-12);ctx.fillText("方法數 ↑ "+maxC,54,20);
+}
+$("draw").addEventListener("click",drawSpiral);
+$("drawGb").addEventListener("click",drawGoldbach);
+drawSpiral();drawGoldbach();
+window.__app={sieve:sieve,primesUpTo:primesUpTo,spiralCoords:spiralCoords,buildSpiral:buildSpiral,
+  diagonalStats:diagonalStats,primeGaps:primeGaps,goldbachCounts:goldbachCounts,goldbachPairs:goldbachPairs,
+  getCurrent:()=>current,getTopDiags:()=>topDiags,drawSpiral:drawSpiral,drawGoldbach:drawGoldbach};
+</script>
+</body>
+</html>
